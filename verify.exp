@@ -1,0 +1,43 @@
+#!/usr/bin/expect -f
+# Drive vsrx-bootstrap.sh and verify the bootstrap config was applied:
+#   login prompt shows configured hostname (not "Amnesiac"), root password
+#   works, committed config contains host-name. Then power off.
+# Usage: expect verify.exp <image.qcow2> <startup.conf>
+set timeout 1500
+log_user 1
+spawn [file dirname $argv0]/vsrx-bootstrap.sh {*}$argv
+
+expect {
+    -re {bootstrap-test\) \(tty|bootstrap-test \(tty} { puts "\n>>> PASS: login prompt shows configured hostname" }
+    -re {Amnesiac}             { puts "\n>>> FAIL: Amnesiac prompt - config NOT applied"; exit 1 }
+    timeout                    { puts "\n>>> FAIL: no login prompt before timeout"; exit 1 }
+}
+set timeout 180
+expect "login:"
+send "root\r"
+expect "Password:"
+send "Bootstrap123!\r"
+expect {
+    -re {root@[^\r\n]*[%#]} { puts "\n>>> PASS: root password from bootstrap config works" }
+    "Login incorrect"       { puts "\n>>> FAIL: root password not applied"; exit 1 }
+}
+send "cli\r"
+expect -re {root@bootstrap-test>}
+send "show configuration system host-name\r"
+expect {
+    "host-name bootstrap-test;" { puts "\n>>> PASS: committed config contains host-name" }
+    timeout                     { puts "\n>>> FAIL: host-name missing from config"; exit 1 }
+}
+expect -re {root@bootstrap-test>}
+send "show interfaces terse fxp0\r"
+expect -re {root@bootstrap-test>}
+send "request system power-off\r"
+expect {
+    -re {\[yes,no\]} { send "yes\r" }
+    timeout          { exit 0 }
+}
+expect {
+    eof     {}
+    timeout {}
+}
+puts "\n>>> DONE: all checks passed"
